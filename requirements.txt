@@ -9,6 +9,3 @@ tqdm>=4.64.0
 # Astro libraries (optional, for extended analysis)
 astropy>=5.1
 sunpy>=4.0.0
-
-# Development tools
-pre-commit>=3.5.0
