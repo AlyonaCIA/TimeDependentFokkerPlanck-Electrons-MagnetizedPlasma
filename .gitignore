@@ -173,3 +173,8 @@ output/*
 !output/figures/
 fkrplk.conf2_E10kev10Mev
 *.DS_Store
+
+# Solver runs: namelists and ledgers are tracked, field output is not
+runs/*/fkrplk.out
+runs/*/run.log
+src/fortran/*.x
