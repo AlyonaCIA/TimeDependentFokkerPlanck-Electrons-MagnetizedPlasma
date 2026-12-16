@@ -32,7 +32,8 @@ c
       double precision bstart
 
       namelist /run/ emin, emax, taumax, ned, nmud, ntaud, ntr, tr,
-     +     newr, legacy, symloop, impulsive, outfile, budfile, nbud
+     +     newr, legacy, symloop, impulsive, outfile, budfile, nbud,
+     +     rho0, xc, b0, rm, delta
 
       data (tr(i),i=0,99)
      +     /0.00,0.11,0.21,  0.32,  0.42,  0.53,  0.64,  0.74,  0.85,
@@ -87,6 +88,15 @@ c
             stop 1
          endif
  5    continue
+c
+c  taumax must be the column depth of the half loop, 20*rho0*xc/1e24,
+c  or B at the footpoint is not rm*b0.
+c
+      taul = 20.*rho0*xc/1.e24
+      if(abs(taumax/taul - 1.) .gt. 1.e-3)then
+         print*,'ERROR: taumax =',taumax,' but 20*rho0*xc/1e24 =',taul
+         stop 1
+      endif
       tmax = tr(ntr)
       itr = 0
 
