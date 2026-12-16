@@ -12,6 +12,13 @@ c
       logical legacy
       common /ctl/ emin, emax, taumax, ned, nmud, ntaud, legacy
 c
+c  Plasma, field and source parameters, defaults in block data physdef
+c  (bfield.f), overridden by the namelist in main.
+c  rho0: density (cm^-3); xc: half-loop length (cm); b0: loop-top field
+c  (G); rm: mirror ratio B(xc)/b0; delta: source power-law index.
+c
+      common /phys/ rho0, xc, b0, rm, delta
+c
 c  Particle ledger (number in the half loop), accumulated per operator.
 c
       double precision bnow, binj, btau, beng, bmir, bmu
