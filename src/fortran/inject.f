@@ -18,7 +18,6 @@ c
       common /ctau/ dtau(ntaumax), rlmbda2(ntaumax)
       integer out, in
 c
-      delta = 5.
       e0 = 10./511.
       sa = 5.0e-2
 c
