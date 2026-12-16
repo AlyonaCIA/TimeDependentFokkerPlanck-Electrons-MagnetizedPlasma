@@ -20,6 +20,17 @@
 ### Added
 
 - Run parameters read from the namelist `fkrplk.nml` (group `/run/`).
+- Density, half-loop length, loop-top field, mirror ratio and source index
+  in the namelist (`rho0`, `xc`, `b0`, `rm`, `delta`, common `/phys/`), with a
+  check that `taumax` matches the density and length. Defaults reproduce the
+  previous runs bit for bit.
+- `scripts/python/trap_model.py`: bounce-averaged leaky-trap model for the
+  parabolic loop (escape eigenmodes, closed-form collisional survival), with
+  `tests/python/test_trap_model.py`.
+- `scripts/python/bremsstrahlung.py`: Bethe-Heitler cross-sections,
+  non-relativistic and relativistic (Koch & Motz 3BN), with
+  `tests/python/test_bremsstrahlung.py` against both limits.
+- `runs/conv_half`, `runs/conv_quarter`: grid-convergence runs.
 - `budget.f`: particle ledger written to `fkrplk.budget`.
 - Double-precision build `fkrplk.x` next to the single-precision
   `fkrplk_sp.x` used for the 2021 runs.
