@@ -49,9 +49,33 @@ The solver tracks the phase-space evolution of non-thermal electron beams as the
 
 1. Are **injected** at the loop top with a power-law energy spectrum.
 2. **Stream** along the magnetic field (spatial advection in column depth $\tau$).
-3. Lose energy via **Coulomb collisions** with the background plasma (energy diffusion).
+3. Lose energy via **Coulomb collisions** with the background plasma (systematic loss; energy diffusion is neglected, as in HLP90).
 4. Undergo **pitch-angle scattering** (diffusion in $\mu$).
 5. Experience **magnetic mirroring** in converging flux tubes ($\nabla B$ force).
+
+### Loop-top boundary: original and corrected injection
+
+The injection routine distributed with the code overwrites $\phi$ at the loop
+top ($\tau = 0$) for every pitch angle. While the source is on this is
+harmless, but once the injection ends ($t > 2.11$ s) the loop top becomes an
+absorber: every electron that returns to it, trapped ones included, is
+removed. With the original routine the number of electrons above 100 keV
+falls by 8 orders of magnitude between 1.5 s and 3 s.
+
+The corrected routine adds the source as a rate and leaves the symmetric
+(mirror) condition at the apex in place. The HLP90 operators are unchanged.
+Both behaviours are kept behind the namelist flag `legacy`:
+
+| `legacy` | Source at $\tau = 0$ | Energy flux at $E_{\max}$ | Executable |
+|---|---|---|---|
+| `.true.` | overwrites $\phi$ (as in the 2021 thesis runs) | centred | `fkrplk_sp.x` (single precision) |
+| `.false.` (default) | added as a rate | donor cell | `fkrplk.x` (double precision) |
+
+With the corrected boundary the electrons outside the loss cone stay trapped
+for the whole run, and the trapped population hardens the spectrum after the
+injection. The article figures and their description are in
+[`output/figures/README.md`](output/figures/README.md); run details are in
+[`runs/README.md`](runs/README.md).
 
 ---
 
@@ -75,7 +99,7 @@ where:
 | $B(s)$ | Magnetic field strength along the loop |
 | $v$ | Particle velocity ($v = \beta c$) |
 
-The collision term on the right-hand side includes **energy loss**, **energy diffusion**, and **pitch-angle diffusion** due to Coulomb interactions, following the formalism of Rosenbluth, MacDonald & Judd (1957).
+The collision term on the right-hand side includes **energy loss** and **pitch-angle diffusion** due to Coulomb interactions, following the formalism of Rosenbluth, MacDonald & Judd (1957). Energy diffusion is smaller than pitch-angle diffusion by a factor of order $\ln\Lambda$ and is neglected, as in HLP90.
 
 ---
 
@@ -86,7 +110,7 @@ The code employs **operator splitting** to decompose the full Fokker-Planck equa
 | Sub-operator | Physical Process | Numerical Scheme | Source File |
 |---|---|---|---|
 | **$\tau$-update** | Spatial advection along $B$ | Barton's Monotonic Transport (Upwind) | `tauup.f` |
-| **$E$-update** | Coulomb energy losses | Barton's Monotonic Transport (Chang-Cooper-like) | `eup.f` |
+| **$E$-update** | Coulomb energy losses | Barton's Monotonic Transport (donor-cell flux at $E_{\max}$) | `eup.f` |
 | **$B$-update** | Magnetic mirroring ($\nabla B$ drift) | Barton's Monotonic Transport | `bcup.f` |
 | **$\mu$-update** | Pitch-angle diffusion | Implicit Crank-Nicolson + Thomas Algorithm (TDMA) | `muup.f` + `cntridag.f` |
 
@@ -95,6 +119,19 @@ The code employs **operator splitting** to decompose the full Fokker-Planck equa
 - **Barton's Monotonic Transport**: A flux-corrected scheme that prevents numerical oscillations near steep gradients while maintaining conservation. Applied to the advective terms in $\tau$, $E$, and $\mu$ (mirroring).
 - **Crank-Nicolson**: A second-order implicit scheme for the diffusive pitch-angle term, unconditionally stable and solved via a tridiagonal matrix (Thomas algorithm / TDMA) implemented in `cntridag.f`.
 - **Adaptive Time Stepping**: The time step `dy` is set to satisfy the CFL condition for all sub-operators (Courant, collisional, and mirroring stability limits). Near reporting times, the step is temporarily adjusted for exact output.
+- **Symmetric loop top**: `tauup.f` uses a ghost cell at $\tau < 0$ filled with the mirror image $\phi(-\mu)$, so electrons crossing the apex enter the other half of the loop.
+- **Particle ledger**: `budget.f` writes, every `nbud` steps, the number of electrons in the half loop, the cumulative injected number, the losses through the footpoint and through $E_{\min}$, the change produced by the mirror and pitch-angle operators (which conserve number), and the count of negative $\phi$ values.
+
+### Verification
+
+`tests/fortran/test_hlp90.f` checks each operator against an analytic solution (`make -C src/fortran test`):
+
+| Operator | Analytic solution | Max. relative error | Tolerance |
+|---|---|---|---|
+| `muup.f`, pitch-angle diffusion | HLP90 Eq. 16 | 0.34 % | 2 % |
+| `bcup.f`, mirror force | HLP90 Eq. 13 | 0.11 % | 2 % |
+| `eup.f`, energy loss, $E \ge 3E_{\min}$ | HLP90 Eq. 12 | 1.9 % | 2 % |
+| `eup.f`, energy loss, all $E$ | HLP90 Eq. 12 | 3.6 % | 4 % |
 
 ---
 
@@ -108,8 +145,8 @@ The project follows a **dual-language architecture**:
 │  (Heavy numerical computation, ~1000 LOC)   │
 │                                             │
 │  ┌─────────┐   ┌──────┐   ┌──────┐         │
-│  │ init.f  │──>│main.f│──>│output│──> .dat  │
-│  └─────────┘   └──┬───┘   └──────┘   file   │
+│  │ init.f  │──>│main.f│──>│output│──> .out  │
+│  └─────────┘   └──┬───┘   └──────┘  .budget │
 │                   │                          │
 │    ┌──────────┬───┴───┬──────────┐          │
 │    ▼          ▼       ▼          ▼          │
@@ -117,7 +154,8 @@ The project follows a **dual-language architecture**:
 │  (space)   (energy) (mirror) (pitch-angle)  │
 │                                             │
 │  Support: inject.f, bfield.f, dands.f,      │
-│           cntridag.f, fkrplk.h              │
+│           cntridag.f, budget.f, fkrplk.h    │
+│  Input:   fkrplk.nml (namelist /run/)       │
 └─────────────┬───────────────────────────────┘
               │  writes ASCII output
               ▼
@@ -134,18 +172,19 @@ The project follows a **dual-language architecture**:
 
 | File | Purpose |
 |------|---------|
-| `main.f` | Program entry point. Controls time-stepping loop, I/O, and reporting. |
-| `fkrplk.h` | Header with `PARAMETER` declarations for grid dimensions (`nemax`, `nmumax`, `ntaumax`) and `COMMON` blocks for shared arrays. |
+| `main.f` | Program entry point. Reads the namelist `fkrplk.nml`, validates the reporting schedule, controls the time-stepping loop, output and the particle ledger. |
+| `fkrplk.h` | Header with `PARAMETER` declarations for grid dimensions (`nemax`, `nmumax`, `ntaumax`), `COMMON` blocks for shared arrays, the `legacy` flag and the ledger accumulators. |
 | `init.f` | Initializes all grids ($E$, $\mu$, $\tau$), computes plasma parameters, density profiles, magnetic field, and sets the stable time step. |
-| `inject.f` | Injects a non-thermal electron beam: power-law in $E$, isotropic in $\mu$, Gaussian/delta in space, triangular temporal pulse. |
+| `inject.f` | Loop-top source: power law $(E_0/E)^5$ with $E_0 = 10$ keV, isotropic in $\mu$, triangular pulse ending at 2.11 s. Added as a rate (`legacy = .false.`) or overwriting $\phi(\tau=0)$ (`legacy = .true.`). |
 | `tauup.f` | Spatial advection operator ($\partial/\partial\tau$) using monotonic upwind transport with symmetric/asymmetric loop boundary conditions. |
-| `eup.f` | Energy update operator ($\partial/\partial E$) for Coulomb losses using Barton's monotonic transport. |
+| `eup.f` | Energy update operator ($\partial/\partial E$) for Coulomb losses using Barton's monotonic transport; donor-cell flux at $E_{\max}$ unless `legacy`. |
 | `bcup.f` | Magnetic mirroring operator ($\nabla B$ force in $\mu$) using monotonic transport. |
 | `muup.f` | Pitch-angle diffusion operator using Crank-Nicolson implicit scheme. |
 | `cntridag.f` | Thomas Algorithm (TDMA) solver for the tridiagonal system from the Crank-Nicolson discretization. Adapted from *Numerical Recipes* (Press et al. 1986). |
-| `bfield.f` | Returns $B(s)$ and $d\ln B/ds$ for a parabolic magnetic field: $B = B_0(1 + s^2/L_B^2)$. |
+| `bfield.f` | Returns $B(s)$ and $d\ln B/ds$ for a parabolic magnetic field: $B = B_0[1 + (r_m-1)s^2/L^2]$, $B_0 = 100$ G, $r_m = 2$, $L = 10^9$ cm. |
 | `dands.f` | Returns electron number density $\rho(s)$ and spatial coordinate $s$ from column depth $\tau$. Currently assumes constant density $\rho_0 = 10^{11}$ cm$^{-3}$. |
-| `main.f90` | Modern Fortran 2008 skeleton reimplementing the solver with modules (`fp_parameters`, `fp_grids`, `fp_physics`, `fp_solver`). |
+| `budget.f` | Particle ledger: number of electrons in the half loop and the change produced by each operator, written to `fkrplk.budget`. |
+| `main.f90` | Modern Fortran 2008 skeleton with modules (`fp_parameters`, `fp_grids`, `fp_physics`, `fp_solver`). Not built by the Makefile and not used for any result. |
 
 ### Current Simulation Configuration (Configuration 2)
 
@@ -154,7 +193,7 @@ The project follows a **dual-language architecture**:
 - **Spatial range**: Column depth $\tau \in [0, 2 \times 10^{-3}]$ (120 points)
 - **Background**: Fully ionized hydrogen, $n_e = 10^{11}$ cm$^{-3}$, $\ln\Lambda = 20$
 - **Magnetic field**: $B_0 = 100$ G, mirror ratio $r_m = 2$, coronal length $L_C = 10^9$ cm
-- **Injection**: Power-law index $\delta = 5$, triangular pulse (2 s), looptop injection
+- **Injection**: Power-law index $\delta = 5$ above $E_0 = 10$ keV, isotropic, triangular pulse ending at 2.11 s, loop-top injection
 
 ---
 
@@ -169,56 +208,58 @@ TimeDependentFokkerPlanck-Electrons-MagnetizedPlasma/
 ├── pyproject.toml                  # Python project config (uv, ruff, mypy)
 ├── Makefile                        # Build & development workflow commands
 ├── requirements.txt                # Python dependencies (pip-compatible)
-├── .gitignore                      # Fortran + Python + output ignore rules
 │
 ├── src/fortran/                    # Fortran 77 solver source code
-│   ├── fkrplk.h                    #   Parameter header (grid dimensions)
-│   ├── main.f                      #   Entry point & time-stepping loop
+│   ├── fkrplk.h                    #   Grid dimensions, COMMON blocks, legacy flag
+│   ├── main.f                      #   Entry point, namelist, time-stepping loop
 │   ├── init.f                      #   Grid initialization & CFL time step
-│   ├── inject.f                    #   Electron injection (power-law source)
-│   ├── tauup.f                     #   Spatial advection operator
+│   ├── inject.f                    #   Loop-top source (corrected / legacy)
+│   ├── tauup.f                     #   Spatial advection, symmetric loop top
 │   ├── eup.f                       #   Energy loss operator
 │   ├── bcup.f                      #   Magnetic mirroring operator
 │   ├── muup.f                      #   Pitch-angle diffusion (Crank-Nicolson)
 │   ├── cntridag.f                  #   Thomas algorithm (TDMA solver)
 │   ├── bfield.f                    #   Magnetic field model B(s)
 │   ├── dands.f                     #   Density/distance model ρ(s), s(τ)
-│   ├── main.f90                    #   Modern F2008 skeleton (4 modules)
-│   └── Makefile                    #   gfortran build system
+│   ├── budget.f                    #   Particle ledger
+│   ├── main.f90                    #   Modern F2008 skeleton (not built)
+│   └── Makefile                    #   fkrplk.x (double), fkrplk_sp.x (single), test
+│
+├── tests/
+│   ├── fortran/test_hlp90.f        #   Operators vs HLP90 analytic solutions
+│   └── python/test_tdfp_reader.py  #   Reader round trip and failure paths
+│
+├── runs/                           # Namelists and ledgers of the article runs
+│   ├── README.md                   #   What each run is and how to regenerate it
+│   ├── legacy_conforg/, fixed_conforg/            # 60×30×30, 10 keV–1 MeV
+│   ├── legacy_conf2/, fixed_conf2/                # 120×60×120, 10 keV–10 MeV
+│   └── legacy_conf2_thesis/, fixed_conf2_thesis/  # same, 100 output times
 │
 ├── scripts/python/                 # Python post-processing & visualization
-│   ├── tdfp_reader.py              #   Data reader for Fortran ASCII output
-│   ├── tdfp_plots.py               #   Publication-quality plotting + CLI
-│   ├── plot_2d_contours.py         #   LP88-style E–μ contour panels
-│   ├── plot_3d_coronal_loop.py     #   3D coronal loop (PyVista)
-│   ├── plot_density_evolution.py   #   Spatial density n_e(s,t)
-│   └── plot_energy_spectrum.py     #   Energy spectrum cooling F(E,t)
+│   ├── tdfp_reader.py              #   Reader for the Fortran ASCII output
+│   ├── paper_figures.py            #   Article Figs. 4–6 and paper/numbers.tex
+│   ├── comparison_figures.py       #   Article Figs. 2–3 (mosaic, 3-D loop)
+│   ├── thesis_figures.py           #   Thesis figures, regenerated (Fig. 1)
+│   ├── tdfp_plots.py               #   Plotting functions + CLI
+│   └── plot_*.py                   #   Exploratory figures 01–10
 │
-├── experiments/                    # Simulation experiments (data + notebooks)
-│   ├── conf2_E10keV_10MeV/         #   Primary: 120×60×120, 10 keV–10 MeV
-│   ├── conf_original/              #   Baseline: 60×30×30, 8 snapshots
-│   └── conf4/                      #   High-res: 100×100×120, 120 snapshots
+├── experiments/                    # 2021 thesis runs (data + notebooks)
+│   ├── conf2_E10keV_10MeV/         #   Configuration 2: 120×60×120, 10 keV–10 MeV
+│   ├── conf_original/              #   Original grid: 60×30×30, 9 snapshots
+│   └── conf4/                      #   High-res: 100×100×120
 │
 ├── output/figures/                 # Generated figures (tracked in git)
-│   ├── README.md                   #   Figure documentation & physics
-│   ├── 01_coronal_loop_3d.png      #   3D coronal loop geometry
-│   ├── 02_lp88_contours_mock.png   #   LP88 contours (synthetic data)
-│   ├── 03_lp88_contours_real.png   #   LP88 contours (simulation, t=0)
-│   ├── 04_lp88_contours_real_t2.png#   LP88 contours (propagated beam)
-│   ├── 05_lp88_contours_real_t1.png#   LP88 contours (early propagation)
-│   ├── 06_density_evolution.png    #   Density n_e(s) time evolution
-│   └── 07_energy_spectrum.png      #   Energy spectrum cooling F(E,t)
+│   ├── README.md                   #   All figures, in order, with captions
+│   ├── paper/                      #   Article figures
+│   ├── thesis_2021/                #   Thesis figures, original injection
+│   ├── corrected/                  #   Same views, corrected boundary
+│   └── 01_*.png … 10_*.png         #   Exploratory figures
 │
-├── docs/                           # PDF documentation & references
-├── archive/                        # Legacy IDL scripts & historical files
-│   ├── legacy_idl/                 #   Original IDL plotting scripts
-│   ├── scratch/                    #   WIP / scratch notebooks
-│   └── old_structure/              #   Pre-reorganization directories
-│
-└── ci/                             # CI/CD scripts
-    ├── run_local.sh                #   Local CI runner
-    ├── requirements/               #   CI-specific requirements
-    └── scripts/                    #   Formatting, linting, validation
+├── docs/                           # Code documentation (fkrplkdoc.pdf) & references
+└── archive/                        # Legacy IDL scripts & historical files
+    ├── legacy_idl/                 #   Original IDL plotting scripts
+    ├── scratch/                    #   WIP / scratch notebooks
+    └── old_structure/              #   Pre-reorganization directories
 ```
 
 ---
@@ -268,7 +309,7 @@ brew install uv
    uv sync
    ```
 
-4. **Install with development tools** (Ruff, mypy, pre-commit):
+4. **Install with development tools** (Ruff, mypy):
 
    ```bash
    make install-dev
@@ -279,23 +320,39 @@ brew install uv
 
    ```bash
    make build
-   # or: cd src/fortran && make clean && make
+   # or: make -C src/fortran all
+   make -C src/fortran test   # HLP90 operator tests
    ```
 
 ---
 
 ## Running the Simulation
 
+The solver reads its run parameters from `fkrplk.nml` in the working
+directory; without that file it uses the built-in defaults (Configuration 2,
+corrected boundary, the 100 output times of the thesis). Each directory in
+`runs/` holds one namelist:
+
 ```bash
-make run
-# or: cd src/fortran && ./fkrplk.x
+make -C src/fortran all test               # build fkrplk.x and fkrplk_sp.x, run the HLP90 tests
+cd runs/fixed_conf2  && ../../src/fortran/fkrplk.x      # corrected boundary, double precision
+cd runs/legacy_conf2 && ../../src/fortran/fkrplk_sp.x   # original injection, single precision
 ```
 
-The program writes an ASCII output file containing:
+`runs/legacy_conforg` reproduces `experiments/conf_original/fkrplk.test`.
+On one Apple-silicon core the original grid takes about 25 s and
+Configuration 2 about 16-19 min. The field output `fkrplk.out` is not
+tracked (the six runs total about 6 GB); the namelists and ledgers are.
 
-1. **Header**: Time step `dt`, max time `tmax`, grid dimensions.
-2. **Grids**: Energy (keV), pitch-angle cosine $\mu$, column depth $\tau$, spatial position $s$, magnetic field $B$.
-3. **Time snapshots**: The full 3D distribution $\phi(E, \mu, \tau)$ at each reporting time $t_r$.
+Each run writes two files:
+
+- **`fkrplk.out`** (ASCII): header (`dt`, `tmax`, grid dimensions), the grids
+  (energy in keV, $\mu$, $\tau$, $s$, $B$) and the full distribution
+  $\phi(E, \mu, \tau)$ at each reporting time $t_r$.
+- **`fkrplk.budget`**: the particle ledger (columns described in
+  [`runs/README.md`](runs/README.md)). In the corrected run the electrons
+  injected equal those in the loop plus those lost, and the mirror and
+  pitch-angle operators change the total by less than 2e-6 of it.
 
 ---
 
@@ -308,11 +365,19 @@ Reusable Python post-processing tools are in `scripts/python/`:
 | Script | Purpose |
 |--------|---------|
 | `tdfp_reader.py` | Reads Fortran ASCII output into structured `FPOutput` dataclass |
-| `tdfp_plots.py` | Publication-quality plotting functions + CLI |
+| `paper_figures.py` | Article Figs. 4–6 (population, contours, spectra) and the numbers quoted in the text (`paper/numbers.tex`) |
+| `comparison_figures.py` | Article Figs. 2–3: energy–time mosaic original vs corrected, 3-D loop |
+| `thesis_figures.py` | Thesis figures regenerated with corrected labels, legends and colour bar (article Fig. 1) |
+| `tdfp_plots.py` | Plotting functions + CLI |
 | `plot_2d_contours.py` | LP88-style $\log_{10}f(E,\mu)$ contour panels |
 | `plot_3d_coronal_loop.py` | 3D volumetric coronal loop (PyVista + VTK) |
-| `plot_density_evolution.py` | Spatial density $n_e(s,t) = \int f\,d\mu\,dE$ |
+| `plot_3d_xray_loop.py` | 3D loop coloured by thin-target emissivity |
+| `plot_density_evolution.py` | Electrons per unit length, $\int f\,d\mu\,dE$ |
 | `plot_energy_spectrum.py` | Energy spectrum $F(E,t) = \int f\,d\mu\,ds$ |
+| `plot_dynamic_spectrogram.py` | Photon spectrogram and spectral index |
+| `plot_loss_cone.py` | $f(E,\mu)$ with the loss-cone boundary |
+
+Tests: `uv run pytest tests/python`.
 
 ### Quick Start
 
@@ -325,32 +390,23 @@ data = read_fkrplk_output("experiments/conf_original/fkrplk.test")
 # data.phi.shape → (n_time, n_space, n_pitch, n_energy)
 ```
 
-### Command-Line Plotting
+### Article figures
 
 ```bash
-# LP88 contour panels (real data, propagated beam)
-uv run python scripts/python/plot_2d_contours.py \
-    --data experiments/conf_original/fkrplk.test --time-index 2 \
-    --save output/figures/04_lp88_contours_real_t2.png
-
-# 3D coronal loop
-uv run python scripts/python/plot_3d_coronal_loop.py \
-    --save output/figures/01_coronal_loop_3d.png --resolution 2560x1440
-
-# Density evolution
-uv run python scripts/python/plot_density_evolution.py \
-    --data experiments/conf_original/fkrplk.test \
-    --save output/figures/06_density_evolution.png
-
-# Energy spectrum cooling
-uv run python scripts/python/plot_energy_spectrum.py \
-    --data experiments/conf_original/fkrplk.test \
-    --save output/figures/07_energy_spectrum.png
+uv run python scripts/python/thesis_figures.py --cuts runs/legacy_conforg \
+    --out output/figures/thesis_2021                                   # Fig. 1
+uv run python scripts/python/comparison_figures.py \
+    --legacy runs/legacy_conf2_thesis --fixed runs/fixed_conf2_thesis --out paper   # Figs. 2-3
+uv run python scripts/python/paper_figures.py \
+    --fixed runs/fixed_conf2 --legacy runs/legacy_conf2 --out paper    # Figs. 4-6
 ```
+
+The commands for every other figure are in
+[`output/figures/README.md`](output/figures/README.md).
 
 ### Jupyter Notebooks
 
-Analysis notebooks are located within each experiment directory:
+Analysis notebooks from the 2021 thesis are located within each experiment directory:
 
 | Notebook | Experiment | Description |
 |----------|------------|-------------|
@@ -363,52 +419,66 @@ Analysis notebooks are located within each experiment directory:
 
 ## 🖼 Output Figures
 
-All figures are in `output/figures/` with full physics descriptions in [`output/figures/README.md`](output/figures/README.md).
+All figures are in `output/figures/`, shown in order with captions in
+[`output/figures/README.md`](output/figures/README.md).
 
-| # | Figure | Description |
-|---|--------|-------------|
-| 01 | 3D Coronal Loop | Volumetric semi-circular loop coloured by $\log_{10} n_e$ |
-| 02 | LP88 Contours (Mock) | Synthetic $f(E,\mu)$ validating the LP88 contour style |
-| 03 | LP88 Contours (Real, t=0) | Initial injection — isotropic power-law at $s=0$ |
-| 04 | LP88 Contours (Real, t=2) | Beam propagation — anisotropy develops with depth |
-| 05 | LP88 Contours (Real, t=1) | Early propagation — temporal convergence check |
-| 06 | Density Evolution | $n_e(s,t)$ — injection → propagation → thermalisation |
-| 07 | Energy Spectrum | $F(E,t)$ — power-law injection → collisional cooling |
+| Folder | Figures | Run |
+|---|---|---|
+| `paper/` | Article Figs. 2–6: mosaic original vs corrected, 3-D loop, population and trapped fraction, $f(E,\alpha)$ contours, electron and photon spectra | `runs/*_conf2*` |
+| `thesis_2021/` | Thesis figures (four cuts, energy–time mosaic) from the original injection; `cuts.png` is article Fig. 1 | `runs/legacy_*` |
+| `corrected/` | The same views with the corrected boundary | `runs/fixed_*` |
+| `01_*.png` … `10_*.png` | Exploratory figures from `experiments/conf_original/fkrplk.test` (01–02 use synthetic data) | original injection |
+
+| Article Fig. 2 | Article Fig. 3 |
+|---|---|
+| ![Mosaic](output/figures/paper/fig_mosaic_compare.png) | ![3-D loop](output/figures/paper/fig_loop3d.png) |
 
 ---
 
 ## Configuration
 
-The simulation parameters are set directly in the Fortran source files:
+Run parameters are read from the namelist group `/run/` in `fkrplk.nml`
+(`src/fortran/main.f`); see `runs/*/fkrplk.nml` for examples:
 
-| Parameter | File | Variable | Default |
+| Variable | Meaning | Default |
+|---|---|---|
+| `emin`, `emax` | Energy range (keV) | 10, 10000 |
+| `taumax` | Half-loop column depth (units of $\lambda_0$) | 2e-3 |
+| `ned`, `nmud`, `ntaud` | Grid points in $E$, $\mu$ per hemisphere, $\tau$ | 120, 60, 120 |
+| `ntr`, `tr` | Number and list of output times (s) | 99, thesis schedule |
+| `newr` | Energy points written to the output | 120 |
+| `legacy` | Original injection (`.true.`) or corrected boundary (`.false.`) | `.false.` |
+| `symloop` | Symmetric (mirror) condition at the loop top in `tauup.f` | `.true.` |
+| `impulsive` | Call the source only at the first step instead of every step | `.false.` |
+| `outfile`, `budfile`, `nbud` | Output files and ledger interval (steps) | `fkrplk.out`, `fkrplk.budget`, 100 |
+
+Physical constants remain in the source:
+
+| Parameter | File | Variable | Value |
 |-----------|------|----------|---------|
-| Energy range | `init.f` | `emin`, `emax` | 10 keV, 10 MeV |
-| Energy grid points | `init.f` / `fkrplk.h` | `ne` / `nemax` | 120 |
-| Pitch-angle grid points | `init.f` / `fkrplk.h` | `nmu` / `nmumax` | 60 |
-| Spatial grid points | `init.f` / `fkrplk.h` | `ntau` / `ntaumax` | 120 |
+| Maximum grid sizes | `fkrplk.h` | `nemax`, `nmumax`, `ntaumax` | 120, 100, 120 |
 | Background density | `dands.f` | `rho0` | $10^{11}$ cm$^{-3}$ |
-| Coulomb logarithm | `init.f` | `aloglmda` | 20 |
+| Coulomb logarithm | `init.f`, `dands.f` | `aloglmda`, `xlmbda` | 20 |
 | Magnetic field at loop top | `bfield.f` | `b0` | 100 G |
 | Mirror ratio | `bfield.f` | `rm` | 2.0 |
 | Coronal loop length | `bfield.f` | `xc` | $10^9$ cm |
-| Injection spectral index | `inject.f` | `delta` | 5.0 |
-| Injection duration | `inject.f` | (conditional) | 2 s triangular |
-| Max simulation time | `main.f` | `tmax` | 10.51 s |
+| Injection spectral index, $E_0$ | `inject.f` | `delta`, `e0` | 5.0, 10 keV |
+| Injection profile | `inject.f` | `ft0` | triangular, 0 at 2.11 s |
 
 ### Available Make Commands
 
 ```bash
-make help          # Show all available commands
-make build         # Compile Fortran solver
-make run           # Build and execute simulation
-make clean         # Remove build artifacts
-make install       # Install Python dependencies (uv sync)
-make install-dev   # Install with dev tools (ruff, mypy)
-make lint          # Run Ruff linter
-make format        # Auto-fix formatting
-make check         # lint + type-check
-make plot          # Generate standard plots
+make help                  # Show all available commands
+make build                 # Compile fkrplk.x and fkrplk_sp.x
+make run                   # Build and run with the defaults in src/fortran
+make clean                 # Remove build artifacts
+make install               # Install Python dependencies (uv sync)
+make install-dev           # Install with dev tools (ruff, mypy)
+make lint                  # Run Ruff linter
+make format                # Auto-fix formatting
+make check                 # lint + type-check
+make plot                  # Generate standard plots
+make -C src/fortran test   # Operator tests against HLP90 analytic solutions
 ```
 
 ---
