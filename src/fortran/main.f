@@ -8,6 +8,10 @@ c Reference: Hamilton, Lu and Petrosian, Apj 354, 726 (1990)           c
 c                                                                      c
 c Changes by Leon Ofman:                                               c
 c 3-1-2001 /univ/ and /univ1/ were moved to fkrplk.h                   c
+c                                                                      c
+c Changes (2026): run parameters read from the namelist file           c
+c fkrplk.nml; additive loop-top source, with the 2021 code path      c
+c kept as legacy=.true.; particle ledger written to budfile.          c
 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
       program fkrplk
 c
@@ -20,12 +24,18 @@ c
       common /cmu/ dmu(-nmumax+1:nmumax), onmu2(-nmumax:nmumax),
      +     onmu22(-nmumax+1:nmumax), rb3g2(0:nemax), bconv(0:ntaumax)
 
-
+      parameter(ntrmax=999)
       real soft(0:ntaumax), tau(0:ntaumax)
-      real tr(0:99)
-      logical symloop, impulsive
+      real tr(0:ntrmax)
+      logical symloop, impulsive, exists
+      character*128 outfile, budfile
+      double precision bstart
 
-      data tr /0.00,0.11,0.21,  0.32,  0.42,  0.53,  0.64,  0.74,  0.85,
+      namelist /run/ emin, emax, taumax, ned, nmud, ntaud, ntr, tr,
+     +     newr, legacy, symloop, impulsive, outfile, budfile, nbud
+
+      data (tr(i),i=0,99)
+     +     /0.00,0.11,0.21,  0.32,  0.42,  0.53,  0.64,  0.74,  0.85,
      +     0.96,  1.06,  1.17,  1.27,  1.38,  1.49,  1.59,  1.70,  1.80,
      +     1.91,  2.02,  2.12,  2.23,  2.33,  2.44,  2.55,  2.65,  2.76,
      +     2.87,  2.97,  3.08,  3.18,  3.29,  3.40,  3.50,  3.61,  3.71,
@@ -36,33 +46,63 @@ c
      +     7.64,  7.75,  7.85,  7.96,  8.07,  8.17,  8.28,  8.38,  8.49,
      +     8.60,  8.70,  8.81,  8.92,  9.02,  9.13,  9.23,  9.34,  9.45,
      +     9.55,  9.66,  9.76,  9.87,  9.98, 10.08, 10.19, 10.29, 10.40,
-     +     10.51/    
+     +     10.51/
 c
-c  Number of times to report (ntr) and the maximum time of 
-c  the simulation tmax.
+c  Defaults reproduce Configuration 2 (10 keV - 10 MeV) with the
+c  corrected source; every value can be overridden in fkrplk.nml.
 c
+      emin = 10.
+      emax = 10000.
+      taumax = 2.e-3
+      ned = 120
+      nmud = 60
+      ntaud = 120
       ntr = 99
-      tmax = tr(ntr)
-      itr = 0
-c
-c  Number of spatial grid points (ntauwr) and energy grid
-c  points (newr) to write to output file.
-c
-      ntauwr = 1
-      newr = 120 
-c
-c  logical variables
-c
+      newr = 120
+      legacy = .false.
       symloop = .true.
       impulsive = .false.
+      outfile = 'fkrplk.out'
+      budfile = 'fkrplk.budget'
+      nbud = 100
+      ntauwr = 1
+
+      inquire(file='fkrplk.nml', exist=exists)
+      if(exists)then
+         open(unit=11, file='fkrplk.nml', status='old')
+         read(11, nml=run)
+         close(11)
+      endif
 c
-c  Output file 
+c  Validate the reporting schedule: the 2021 conf4 run used ntr=120
+c  with tr(0:99) and silently read garbage for tmax.
 c
-      open(unit=10,file='fkrplk.conf2_E10kev10Mev')
+      if(ntr .lt. 0 .or. ntr .gt. ntrmax)then
+         print*,'ERROR: ntr must be in 0..',ntrmax
+         stop 1
+      endif
+      do 5 i=1,ntr
+         if(tr(i) .le. tr(i-1))then
+            print*,'ERROR: tr must increase strictly; check tr(',i,')'
+            stop 1
+         endif
+ 5    continue
+      tmax = tr(ntr)
+      itr = 0
+
+      open(unit=10,file=outfile)
+      open(unit=12,file=budfile)
 c
 c  Intialize the arrays ...
 c
       call init(rhomax,soft,tau)
+      if(newr .gt. ne) newr = ne
+      do 6 ib=0,1
+         do 6 m=0,ntau
+            do 6 l=-nmu,nmu
+               do 6 k=0,ne
+                  phi(k,l,m,ib) = 0.
+ 6    continue
 c
 c  Convert dimensionless time "y" to real time "t".
 c  Assuming that ln(Lambda) = 20 and fully ionized hydrogen.
@@ -73,7 +113,7 @@ c
       t = 0.0
       i = 0
 c
- 202  format(1p6e13.5)
+ 202  format(1p6e14.5e3)
  204  format(15i5)
       write(10,202) dt, tmax, dy, rhomax
       write(10,204) newr,nmu,ntau/ntauwr,ntr
@@ -83,14 +123,27 @@ c
       write(10,202) (tau(m), m=ntauwr,ntau,ntauwr)
       write(10,202) (soft(m), m=ntauwr,ntau,ntauwr)
       write(10,202) (bm(m), m=0,ntau,ntauwr)
+
+      write(12,'(a)') '# t[s] N injected lost_footpoint lost_Emin'//
+     +     ' err_mirror err_pitch phi_min n_negative legacy'
+ 206  format(1p8e15.6e3, i10, l3)
 c
 c  Step forward in time and compute the solution.
 c
+      bnow = 0.d0
+      binj = 0.d0
+      btau = 0.d0
+      beng = 0.d0
+      bmir = 0.d0
+      bmu  = 0.d0
       ii = 1
       jj = 0
  1    continue
          if(impulsive .and. i .gt. 0)goto 4
+         bstart = bnow
          call inject(ii,jj,t)
+         call count(jj, bnow)
+         binj = binj + (bnow - bstart)
  4       i = i+1
          t = i*dt
 c
@@ -101,49 +154,30 @@ c
             dtnew = tr(itr) - (i-1)*dt
             dyold = dy
             dy = ttoy*dtnew
-c
-c  update with smaller step to the reporting time
-c
-            call tauup(jj,ii,symloop)
-            call eup(ii,jj)
-            call bcup(jj,ii)
-            call muup(ii,jj)
-c
-c  output the distribution
-c
+            call fpstep(ii, jj, symloop)
+            call check(jj, tr(itr), phimin, nneg)
+            write(12,206) tr(itr), bnow, binj, btau, beng, bmir, bmu,
+     +           phimin, nneg, legacy
             write(10,*) tr(itr), i
             do 2 m=0,ntau,ntauwr
                do 3 l=-nmu,nmu
                   write(10,202) (phi(k,l,m,jj), k=0,newr)
  3             continue
  2          continue
-c
-c  get back on step
-c
             dtnew = i*dt - tr(itr)
             dy = ttoy*dtnew
-c
-c  update
-c
-            call tauup(jj,ii,symloop)
-            call eup(ii,jj)
-            call bcup(jj,ii)
-            call muup(ii,jj)
-c
-c  advance to next reporting time
-c  reset dy
-c
+            call fpstep(ii, jj, symloop)
             itr = itr + 1
             dy = dyold
          else
-c
-c  update
-c
-            call tauup(jj,ii,symloop)
-            call eup(ii,jj)
-            call bcup(jj,ii)
-            call muup(ii,jj)
+            call fpstep(ii, jj, symloop)
+            if(mod(i, nbud) .eq. 0)then
+               call check(jj, t, phimin, nneg)
+               write(12,206) t, bnow, binj, btau, beng, bmir, bmu,
+     +              phimin, nneg, legacy
+            endif
          endif
       if(t .lt. tmax)goto 1
       close(unit=10)
+      close(unit=12)
       end
