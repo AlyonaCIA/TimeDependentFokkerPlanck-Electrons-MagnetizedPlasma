@@ -1,0 +1,9 @@
+! Reproduces experiments/conf_original/fkrplk.test (2021 thesis run).
+! Use with the single-precision executable fkrplk_sp.x.
+&run
+  emin = 10., emax = 1000., taumax = 2.e-3,
+  ned = 60, nmud = 30, ntaud = 30, newr = 60,
+  ntr = 8, tr = 0.0, 0.4775, 1.501, 3.002, 4.503, 6.004, 7.505, 9.006, 10.507,
+  legacy = .true., symloop = .true., impulsive = .false.,
+  outfile = 'fkrplk.out', budfile = 'fkrplk.budget', nbud = 50
+/
