@@ -12,6 +12,8 @@ regenerate it with the commands below.
 | `fixed_conf2` | `fkrplk.x` | corrected solver, Configuration 2; used in the article |
 | `legacy_conf2_thesis` | `fkrplk_sp.x` | 2021 code path, Configuration 2 with the 100 output times of the thesis; thesis mosaic |
 | `fixed_conf2_thesis` | `fkrplk.x` | corrected solver, same grid and times; corrected mosaic |
+| `conv_half` | `fkrplk.x` | convergence: `fixed_conf2` with every grid halved (60 x 30 x 60) |
+| `conv_quarter` | `fkrplk.x` | convergence: `fixed_conf2` with every grid quartered (30 x 15 x 30) |
 
 ```bash
 make -C src/fortran all test          # build both executables, run HLP90 tests
@@ -27,4 +29,9 @@ by the mirror and pitch-angle operators (both should be ~0), most negative
 value of phi, number of negative entries, legacy flag.
 
 Measured cost on one Apple-silicon core: about 25 s for the original grid,
-19 min for Configuration 2 corrected and 16 min legacy (run in parallel).
+19 min for Configuration 2 corrected and 16 min legacy (run in parallel),
+71 s for `conv_half` and 4 s for `conv_quarter`.
+
+Plasma, field and source parameters (`rho0`, `xc`, `b0`, `rm`, `delta`) can
+be set in the namelist; see [`docs/solver.md`](../docs/solver.md). The run
+stops if `taumax` is not `20*rho0*xc/1e24`.
