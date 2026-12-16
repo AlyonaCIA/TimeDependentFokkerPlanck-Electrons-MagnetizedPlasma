@@ -1,0 +1,12 @@
+! Convergence: Configuration 2 with every grid quartered (30 x 15 x 30).
+! Corrected loop-top source. Use with the double-precision executable fkrplk.x.
+&run
+  emin = 10., emax = 10000., taumax = 0.002,
+  ned = 30, nmud = 15, ntaud = 30, newr = 30,
+  ntr = 21,
+  tr = 0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5,
+       3.0, 3.5, 4.0, 4.5, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 10.507,
+  legacy = .false., symloop = .true., impulsive = .false.,
+  rho0 = 1.e11, xc = 1.e9, b0 = 100., rm = 2., delta = 5.,
+  outfile = 'fkrplk.out', budfile = 'fkrplk.budget', nbud = 200
+/
