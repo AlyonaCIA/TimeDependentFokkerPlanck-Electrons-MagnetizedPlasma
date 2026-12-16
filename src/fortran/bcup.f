@@ -40,9 +40,9 @@ c
                      delt = 0.5*dmu(l)/dmu(lp1)
                      d1 = d3*(1.+delt)-tphi(lp1)*delt
                      if(d3 .le. tphi(lm1)) then
-                        dk = amax1(d3,amin1(d1,d2))
+                        dk = max(d3,min(d1,d2))
                      else
-                        dk = amin1(d3,amax1(d1,d2))
+                        dk = min(d3,max(d1,d2))
                      endif
                      fl = dk*onmu22(l)
                      tphi1(l)=
@@ -59,9 +59,9 @@ c
                      delt = 0.5*dmu(lp1)/dmu(l)
                      d1 = d3*(1.+delt)-tphi(lm1)*delt
                      if(d3 .le. tphi(lm1)) then
-                        dk = amin1(d3,amax1(d1,d2))
+                        dk = min(d3,max(d1,d2))
                      else
-                        dk = amax1(d3,amin1(d1,d2))
+                        dk = max(d3,min(d1,d2))
                      endif
                      fl = dk*onmu22(lp1)
                      tphi1(l)=
