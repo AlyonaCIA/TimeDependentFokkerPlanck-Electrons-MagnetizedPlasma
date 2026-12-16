@@ -11,8 +11,8 @@ c  spatial postion s at a given column depth tau.
 c  bfield(s,b,dbds)-- returns the value of dln(B)/ds == dbds and b 
 c  at postion s.
 c
-c  Energy steps increase linearly from e(0)/4 up to emax so that 
-c  ne steps are taken.
+c  Energy steps start at e(0)/4 and grow geometrically,
+c  de(k) = deo + slope*(e(k-1)-e(0)), so that ne steps reach emax.
 C  Added calculation tau as an output parameter
 c Changes by Leon Ofman:
 c 5-2-2001 check that dimensions do not exceed maximal dimensions
@@ -28,10 +28,9 @@ c
 
       real soft(0:ntaumax), tau(0:ntaumax)
 c
-c  Set values for grid parameters.
+c  Grid parameters emin, emax, ned, nmud, taumax, ntaud come from
+c  common /ctl/ (namelist in main).
 c
-      data emin,emax,ned,nmud,taumin,taumax,ntaud  
-     +     / 10.,10000.,120,60,1.e-5,2.e-3,120 /
       nmu = nmud
       if(nmu.gt.nmumax) then
         print*,'ERROR: nmu>nmumax! increase nmumax in fkrplk.h'
@@ -159,13 +158,13 @@ c  all subroutines.
 c
 c  collision terms
 c
-      dycoul = 0.9*amin1( 0.5*dmu(nmu)/rb3g2(0), beta(0)*de(1) )
+      dycoul = 0.9*min( 0.5*dmu(nmu)/rb3g2(0), beta(0)*de(1) )
 c 
 c  advective term
 c     
       dytau = dtau(1) / rlmbda2(1)
       do 4 m=1,ntau
-         dytau = amin1( dytau, dtau(m)/rlmbda2(m) )
+         dytau = min( dytau, dtau(m)/rlmbda2(m) )
  4    continue
 c
 c  mirroring term
@@ -173,16 +172,16 @@ c
       dymir = 1.e20
       if(bm(ntau) .eq. bm(0))goto 7
       do 5 l=0,nmu-1
-         dymir = amin1(dymir,dmu(l+1)/onmu2(l))
+         dymir = min(dymir,dmu(l+1)/onmu2(l))
  5    continue
       dymiro = dymir
       if(bconv(ntau) .ne. 0.)dymir = dymiro/bconv(ntau)
       do 6 m=0,ntau-1
-         if(bconv(m) .ne. 0.)dymir = amin1(dymir,dymiro/bconv(m))
+         if(bconv(m) .ne. 0.)dymir = min(dymir,dymiro/bconv(m))
  6    continue
       dymir = 0.5*dymir/beta(ne)
- 7    dy = amin1(dymir,dytau)
-      dy = amin1(dy,dycoul)
+ 7    dy = min(dymir,dytau)
+      dy = min(dy,dycoul)
 c
       return
       end

@@ -140,23 +140,18 @@ def read_fkrplk_output(filepath: str | Path) -> FPOutput:
     """
     filepath = Path(filepath)
 
-    with open(filepath, "r") as fh:
-        lines = fh.readlines()
+    if not filepath.is_file():
+        raise FileNotFoundError(filepath)
 
-    # --- Line 1: simulation parameters ---
-    header = [float(x) for x in lines[0].split() if x.strip()]
-    dt, tmax, dy, rhomax = header[0], header[1], header[2], header[3]
+    # Whitespace-separated numbers; np.fromfile avoids building a Python list,
+    # which for the 2 GB Configuration 2 files would need tens of GB.
+    values = np.fromfile(filepath, sep=" ")
 
-    # --- Line 2: grid dimensions ---
-    dims = [int(x) for x in lines[1].split() if x.strip()]
-    newr, nmu, ntau, ntr = dims[0], dims[1], dims[2], dims[3]
+    # --- Line 1: simulation parameters; line 2: grid dimensions ---
+    dt, tmax, dy, rhomax = (float(v) for v in values[:4])
+    newr, nmu, ntau, ntr = (int(v) for v in values[4:8])
 
-    # --- Unroll all remaining lines into a flat array ---
-    values = np.array(
-        [float(x) for line in lines[2:] for x in line.split() if x.strip()]
-    )
-
-    idx = 0  # running index into the flat array
+    idx = 8  # running index into the flat array
 
     # Energy grid
     ekev = values[idx : idx + newr + 1].copy()

@@ -1,4 +1,18 @@
-      parameter(nemax=120,nmumax=60,ntaumax=120)
+      parameter(nemax=120,nmumax=100,ntaumax=120)
       common /univ/ phi(0:nemax,-nmumax:nmumax,0:ntaumax,0:1)
-      common /univ1/ amu(-nmumax:nmumax), ne, nmu, ntau, 
+      common /univ1/ amu(-nmumax:nmumax), ne, nmu, ntau,
      +       beta(0:nemax), rlmbda(0:ntaumax), dy
+c
+c  Run control, set from the namelist in main (see fkrplk.nml).
+c  legacy = .false.: additive loop-top source and donor-cell flux at
+c                    the top of the energy grid (corrected code).
+c  legacy = .true. : the 2021 code path (overwriting source, centred
+c                    flux at emax), kept to reproduce the thesis runs.
+c
+      logical legacy
+      common /ctl/ emin, emax, taumax, ned, nmud, ntaud, legacy
+c
+c  Particle ledger (number in the half loop), accumulated per operator.
+c
+      double precision bnow, binj, btau, beng, bmir, bmu
+      common /bud/ bnow, binj, btau, beng, bmir, bmu

@@ -4,6 +4,60 @@ Visualisations generated from the Time-Dependent Fokker-Planck electron
 transport solver.  Each figure is produced by the corresponding Python script
 in `scripts/python/`.
 
+## Thesis figures, regenerated (`thesis_2021/`, `corrected/`)
+
+`thesis_2021/` reproduces the figures of the 2021 thesis from the original
+code path (`legacy = .true.` in `runs/legacy_conforg` and
+`runs/legacy_conf2_thesis`, which reproduce the thesis output). `corrected/`
+shows the same views from the corrected solver. The originals are kept
+unchanged in `experiments/conf_original/Window*.jpg` and
+`experiments/conf2_E10keV_10MeV/nombre.jpg`.
+
+| File | Thesis original |
+|---|---|
+| `cut_energy.png` | `Window0.jpg`: phi(E) at 180 deg, s = L/3 |
+| `cut_pitch.png` | `Window1.jpg`: phi(alpha) at 41.9 keV, s = L/3 |
+| `cut_space.png` | `Window2.jpg`: phi(s) at 41.9 keV, 180 deg |
+| `cut_time.png` | `Window3.jpg`: phi(t) at 41.9 keV, 180 deg, five positions |
+| `cuts.png`, `cuts.pdf` | the four cuts together |
+| `mosaic_energy_time.png` | `nombre.jpg`: phi(E, t) by position (rows) and pitch angle (columns) |
+
+Plotting errors fixed with respect to the originals: positions were labelled
+km but were cm; Window0-2 had no time legend; values below 1e-20 of the run
+maximum (single-precision underflow, the spikes near 1e-30) are not drawn and
+are marked "below floor" in the legend; the mosaic now shows
+log10(phi/phi_max) with a colour bar instead of an unlabelled RGB encoding.
+
+What the figures show and the code did not: in `thesis_2021/` the
+distribution vanishes at every pitch angle once the injection ends
+(t > 2.1 s), including the trapped electrons near 90 deg. This is the
+loop-top boundary of the original code, which overwrites phi(tau = 0) with
+the source and therefore absorbs returning electrons; see
+`runs/README.md` and `src/fortran/inject.f`. In `corrected/` the trapped
+electrons survive for seconds.
+
+```bash
+uv run python scripts/python/thesis_figures.py --cuts runs/legacy_conforg \
+    --mosaic runs/legacy_conf2_thesis --out output/figures/thesis_2021 \
+    --title "Thesis 2021 (original code)"
+uv run python scripts/python/thesis_figures.py --cuts runs/fixed_conforg \
+    --mosaic runs/fixed_conf2_thesis --out output/figures/corrected \
+    --title "Corrected code"
+```
+
+## Article figures (`paper/`)
+
+PNG copies of `paper/fig_*.pdf`, produced by
+`scripts/python/paper_figures.py` from `runs/fixed_conf2` and
+`runs/legacy_conf2`.
+`fig_mosaic_compare.png` (phase space in energy-time, original and corrected
+boundary, each normalised to its own maximum) and `fig_loop3d.png` (electrons
+above 100 keV along the mirrored loop in 3-D) come from
+`scripts/python/comparison_figures.py --legacy runs/legacy_conf2_thesis
+--fixed runs/fixed_conf2_thesis --out paper`.
+
+---
+
 ---
 
 ## 01 — 3D Coronal Loop Electron Density
