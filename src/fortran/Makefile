@@ -1,48 +1,39 @@
 # =============================================================================
 # Makefile for the Time-Dependent Fokker-Planck Solver (fkrplk)
 #
-# Compiles all Fortran 77 source files and links them into the executable.
-# Uses gfortran by default. Override with: make FC=ifort FLAGS="..."
+# fkrplk.x     double precision (default REAL promoted to 8 bytes).
+# fkrplk_sp.x  single precision, as in the 2021 thesis runs; use it with
+#              legacy = .true. to reproduce experiments/conf_original/fkrplk.test.
+# Run parameters are read from ./fkrplk.nml (see ../../runs/*/fkrplk.nml).
 # =============================================================================
 
 FC       = gfortran
-FLAGS    = -ffixed-line-length-80 -c -O3
-LDFLAGS  =
-EXEC     = fkrplk.x
+FFLAGS   = -ffixed-line-length-80 -O3
+DPFLAGS  = -fdefault-real-8 -fdefault-double-8
 HEADER   = fkrplk.h
 
 SOURCES  = main.f init.f inject.f bfield.f dands.f cntridag.f \
-           tauup.f bcup.f eup.f muup.f
+           tauup.f bcup.f eup.f muup.f budget.f
 
-OBJECTS  = $(SOURCES:.f=.o)
+all: fkrplk.x fkrplk_sp.x
 
-# Default output directory (override with: make OUTDIR=../../output)
-OUTDIR   = ../../output
+fkrplk.x: $(SOURCES) $(HEADER)
+	$(FC) $(FFLAGS) $(DPFLAGS) -o $@ $(SOURCES)
 
-# --- Build rules ---
+fkrplk_sp.x: $(SOURCES) $(HEADER)
+	$(FC) $(FFLAGS) -o $@ $(SOURCES)
 
-.SUFFIXES: .o .f
-
-.f.o:
-	$(FC) $(FLAGS) $<
-
-all: $(EXEC)
-
-$(EXEC): $(OBJECTS)
-	$(FC) -o $(EXEC) $(OBJECTS) $(LDFLAGS)
-	@echo "Build successful: $(EXEC)"
-
-$(OBJECTS): $(HEADER)
-
-# --- Run the simulation ---
-run: $(EXEC)
-	@mkdir -p $(OUTDIR)
-	./$(EXEC)
-	@echo "Simulation complete."
-
-# --- Clean build artifacts ---
 clean:
-	rm -f $(OBJECTS) $(EXEC)
-	@echo "Cleaned."
+	rm -f *.o fkrplk.x fkrplk_sp.x
 
-.PHONY: all clean run
+.PHONY: all clean
+
+# --- Regression tests against HLP90 analytic solutions ---
+TESTSRC  = ../../tests/fortran/test_hlp90.f init.f bfield.f dands.f \
+           cntridag.f tauup.f bcup.f eup.f muup.f budget.f
+
+test: $(TESTSRC) $(HEADER)
+	$(FC) $(FFLAGS) $(DPFLAGS) -I. -o test_hlp90.x $(TESTSRC)
+	./test_hlp90.x
+
+.PHONY: test
