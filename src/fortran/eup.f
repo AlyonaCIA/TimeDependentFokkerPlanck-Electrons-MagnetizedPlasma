@@ -22,10 +22,14 @@ c
             km1 = k-1
             d3 = tphi(k)
             d2 = 0.5*(tphi(k)+tphi(km1))
-            if(tphi(k) .le. tphi(km1)) then
-               dk = amax1(d3,d2)
+            if(.not. legacy)then
+c              Donor cell: nothing enters from above emax, so the face
+c              value must not exceed the cell content (positivity).
+               dk = d3
+            elseif(tphi(k) .le. tphi(km1)) then
+               dk = max(d3,d2)
             else
-               dk = amin1(d3,d2)
+               dk = min(d3,d2)
             endif
             f1 = dk/beta2(k)
             tphi1(k) = d3 - a*f1/(e(ne+1)-e(km1))
@@ -38,9 +42,9 @@ c
                delt = 0.5*(e(k)-e(km1))/de(kp1)
                d1 = d3*(1.+delt)-tphi(kp1)*delt
                if(d3 .le. tphi(km1)) then
-                  dk=amax1(d3,amin1(d1,d2))
+                  dk=max(d3,min(d1,d2))
                else
-                  dk=amin1(d3,amax1(d1,d2))
+                  dk=min(d3,max(d1,d2))
                endif
                f1 = dk/beta2(k)
                tphi1(k) = d3 + a*(f1p-f1)/(e(kp1)-e(km1))
@@ -57,7 +61,7 @@ c
             d3 = tphi(k)
             delt = 0.5*(e(k)-e(km1))/de(kp1)
             d1 = d3*(1.+delt)-tphi(kp1)*delt
-            dk = amin1(d3,d1)
+            dk = min(d3,d1)
             f1 = dk/beta2(0)
             tphi1(k) = d3 + a*(f1p-f1)/(e(kp1)-e(km1))
             do 7 k=0,ne
